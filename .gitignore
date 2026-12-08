@@ -1,0 +1,30 @@
+# dependencies
+node_modules/
+
+# builds
+dist/
+build/
+*.tsbuildinfo
+
+# env files (never commit secrets; see .env.example)
+.env
+.env.*
+!.env.example
+
+# test & tooling output
+coverage/
+playwright-report/
+test-results/
+blob-report/
+.vite/
+
+# editor / OS
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.log
+
+# assignment brief is confidential and must not be committed
+*.pdf
+apps/api/src/generated/
