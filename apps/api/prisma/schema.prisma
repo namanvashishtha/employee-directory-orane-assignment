@@ -1,0 +1,57 @@
+// Employee Directory data model.
+// The generated SQL lives in prisma/migrations (committed); extra CHECK constraints are
+// added by hand in the init migration because Prisma's schema language cannot express them.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+// Connection URL lives in prisma.config.ts (Prisma 7); the app connects through the `pg` driver adapter.
+datasource db {
+  provider = "postgresql"
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  INACTIVE
+
+  @@map("employee_status")
+}
+
+/// Lookup table: keeps department names consistent for filtering and protects integrity via FK.
+model Department {
+  id        Int        @id @default(autoincrement())
+  name      String     @unique @db.VarChar(100)
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  employees Employee[]
+
+  @@map("departments")
+}
+
+model Employee {
+  id            Int            @id @default(autoincrement())
+  /// Business identifier (e.g. EMP001). Unique and immutable after creation.
+  employeeId    String         @unique @map("employee_id") @db.VarChar(20)
+  firstName     String         @map("first_name") @db.VarChar(100)
+  lastName      String         @map("last_name") @db.VarChar(100)
+  /// Stored lower-cased (CHECK constraint) so the unique index is case-insensitive.
+  email         String         @unique @db.VarChar(254)
+  departmentId  Int            @map("department_id")
+  department    Department     @relation(fields: [departmentId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  /// Calendar date (no time, no timezone).
+  dateOfJoining DateTime       @map("date_of_joining") @db.Date
+  status        EmployeeStatus @default(ACTIVE)
+  /// Set when the employee becomes INACTIVE, cleared on reactivation (CHECK keeps it consistent).
+  deactivatedAt DateTime?      @map("deactivated_at") @db.Timestamptz(3)
+  /// Optimistic-locking token, incremented on every write.
+  version       Int            @default(1)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([departmentId])
+  @@index([status])
+  @@index([firstName, lastName])
+  @@map("employees")
+}
