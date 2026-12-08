@@ -1,0 +1,84 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { http } from 'msw';
+import { describe, expect, it } from 'vitest';
+import { problem, requests } from '@/test/fake-api';
+import { renderApp } from '@/test/render-app';
+import { server } from '@/test/server';
+
+const rowOf = (name: string) => screen.getByText(name).closest('tr')!;
+
+describe('Employee list', () => {
+  it('shows employees with visually distinct Active and Inactive statuses', async () => {
+    renderApp('/employees');
+
+    expect(await screen.findByText('Aarav Sharma')).toBeInTheDocument();
+    expect(within(rowOf('Aarav Sharma')).getByText('Active')).toBeInTheDocument();
+    expect(within(rowOf('Rohan Mehta')).getByText('Inactive')).toBeInTheDocument();
+    // Inactive employees cannot be deactivated again.
+    expect(within(rowOf('Rohan Mehta')).queryByRole('button', { name: /deactivate/i })).toBeNull();
+    expect(screen.getByText(/3 employees in the directory/)).toBeInTheDocument();
+  });
+
+  it('debounces the search box into the URL and filters the list', async () => {
+    const { user, router } = renderApp('/employees');
+    await screen.findByText('Aarav Sharma');
+
+    await user.type(screen.getByRole('searchbox', { name: /search employees/i }), 'priya');
+
+    await waitFor(() => expect(router.state.location.search).toBe('?search=priya'));
+    await waitFor(() => expect(screen.queryByText('Aarav Sharma')).toBeNull());
+    expect(screen.getByText('Priya Patel')).toBeInTheDocument();
+  });
+
+  it('shows a clear empty state when nothing matches, and can clear the filters', async () => {
+    const { user, router } = renderApp('/employees?search=nobody&status=ACTIVE');
+
+    expect(await screen.findByText('No employees match your filters')).toBeInTheDocument();
+    const clearButtons = screen.getAllByRole('button', { name: /clear filters/i });
+    await user.click(clearButtons[clearButtons.length - 1]!);
+
+    expect(await screen.findByText('Aarav Sharma')).toBeInTheDocument();
+    expect(router.state.location.search).toBe('');
+    expect(screen.getByRole('searchbox', { name: /search employees/i })).toHaveValue('');
+  });
+
+  it('requires confirmation before deactivating, then reflects the change', async () => {
+    const { user } = renderApp('/employees');
+    await screen.findByText('Aarav Sharma');
+
+    await user.click(screen.getByRole('button', { name: 'Deactivate Aarav Sharma' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Deactivate employee?' });
+    expect(dialog).toHaveTextContent('Aarav Sharma (EMP001) will be marked as inactive');
+    expect(requests).toHaveLength(0); // nothing happens until confirmed
+
+    await user.click(within(dialog).getByRole('button', { name: 'Deactivate' }));
+
+    expect(await screen.findByText('Aarav Sharma was deactivated')).toBeInTheDocument();
+    expect(requests).toEqual([{ method: 'POST', path: '/employees/1/deactivate' }]);
+    await waitFor(() =>
+      expect(within(rowOf('Aarav Sharma')).getByText('Inactive')).toBeInTheDocument(),
+    );
+  });
+
+  it('cancelling the confirmation leaves the employee untouched', async () => {
+    const { user } = renderApp('/employees');
+    await screen.findByText('Aarav Sharma');
+
+    await user.click(screen.getByRole('button', { name: 'Deactivate Aarav Sharma' }));
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(requests).toHaveLength(0);
+  });
+
+  it('shows an error state with a retry button when the API fails', async () => {
+    server.use(
+      http.get('*/api/v1/employees', () => problem(500, 'INTERNAL_ERROR', 'Database unavailable')),
+    );
+    renderApp('/employees');
+
+    expect(await screen.findByText("Couldn't load employees")).toBeInTheDocument();
+    expect(screen.getByText('Database unavailable')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
+  });
+});
