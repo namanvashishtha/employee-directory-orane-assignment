@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils';
 import { useDeactivateEmployee, useDepartments, useEmployees } from '../api/queries';
 import { DeactivateEmployeeDialog } from '../components/deactivate-employee-dialog';
 import { EmployeeFilters } from '../components/employee-filters';
+import { EmployeeStats } from '../components/employee-stats';
 import { EmployeeTable } from '../components/employee-table';
 import { Pagination } from '../components/pagination';
 import { TableSkeleton } from '../components/table-skeleton';
@@ -127,26 +128,21 @@ export function EmployeeListPage() {
       <PageHeader
         title="Employees"
         description={
-          total === undefined ? (
-            'View, search and manage employee records.'
-          ) : (
-            <span className="inline-flex items-center gap-2">
-              {total} {total === 1 ? 'employee' : 'employees'}
-              {hasFilters
-                ? total === 1
-                  ? ' matches your filters'
-                  : ' match your filters'
-                : ' in the directory'}
-              {employees.isFetching && !employees.isPending && (
-                <span className="inline-flex items-center gap-1 text-slate-400">
-                  <Spinner className="size-3.5" /> Updating…
-                </span>
-              )}
-            </span>
-          )
+          <span className="inline-flex flex-wrap items-center gap-2">
+            {hasFilters && total !== undefined
+              ? `${total} ${total === 1 ? 'employee matches' : 'employees match'} your filters`
+              : 'View, search and manage employee records across departments.'}
+            {employees.isFetching && !employees.isPending && (
+              <span className="inline-flex items-center gap-1 text-slate-400">
+                <Spinner className="size-3.5" /> Updating…
+              </span>
+            )}
+          </span>
         }
         actions={addButton}
       />
+
+      <EmployeeStats />
 
       <Card className="overflow-hidden">
         <EmployeeFilters

@@ -7,6 +7,7 @@ import type {
 import {
   keepPreviousData,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
   type QueryClient,
@@ -30,6 +31,32 @@ export function useEmployees(params: EmployeeListQuery) {
     // Keep showing the previous page while the next one loads (no flicker when filtering).
     placeholderData: keepPreviousData,
   });
+}
+
+/**
+ * Directory totals for the summary tiles. Each is a one-row page read only for
+ * `meta.total`; the keys live under `lists()`, so every write refreshes them too.
+ */
+export function useEmployeeCounts() {
+  const statuses = [undefined, 'ACTIVE', 'INACTIVE'] as const;
+  const results = useQueries({
+    queries: statuses.map((status) => {
+      const params: EmployeeListQuery = {
+        page: 1,
+        pageSize: 1,
+        sort: 'name',
+        order: 'asc',
+        status,
+      };
+      return {
+        queryKey: employeeKeys.list(params),
+        queryFn: ({ signal }: { signal: AbortSignal }) => employeesApi.list(params, signal),
+        select: (page: { meta: { total: number } }) => page.meta.total,
+      };
+    }),
+  });
+  const [total, active, inactive] = results.map((result) => result.data);
+  return { total, active, inactive };
 }
 
 export function useEmployee(id: number) {

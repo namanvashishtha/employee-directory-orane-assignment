@@ -4,13 +4,13 @@ import type { ComponentProps } from 'react';
 import { cn } from '@/lib/utils';
 
 const buttonVariants = cva(
-  'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0',
+  'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-semibold transition-colors disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0',
   {
     variants: {
       variant: {
-        default: 'bg-slate-900 text-white shadow-sm hover:bg-slate-800',
-        outline: 'border border-slate-300 bg-white text-slate-900 shadow-sm hover:bg-slate-50',
-        ghost: 'text-slate-700 hover:bg-slate-100 hover:text-slate-900',
+        default: 'bg-brand-blue text-white shadow-sm hover:bg-brand-blue-hover',
+        outline: 'border border-slate-300 bg-white text-brand-navy shadow-sm hover:bg-slate-50',
+        ghost: 'text-slate-700 hover:bg-brand-blue-soft hover:text-brand-navy',
         destructive: 'bg-red-600 text-white shadow-sm hover:bg-red-700',
         'destructive-outline':
           'border border-red-200 bg-white text-red-700 shadow-sm hover:bg-red-50',

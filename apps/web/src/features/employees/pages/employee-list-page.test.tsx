@@ -16,7 +16,11 @@ describe('Employee list', () => {
     expect(within(rowOf('Rohan Mehta')).getByText('Inactive')).toBeInTheDocument();
     // Inactive employees cannot be deactivated again.
     expect(within(rowOf('Rohan Mehta')).queryByRole('button', { name: /deactivate/i })).toBeNull();
-    expect(screen.getByText(/3 employees in the directory/)).toBeInTheDocument();
+    // Directory-wide summary tiles.
+    expect(await screen.findByText('Total employees')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByText('Total employees').nextElementSibling).toHaveTextContent('3'),
+    );
   });
 
   it('debounces the search box into the URL and filters the list', async () => {

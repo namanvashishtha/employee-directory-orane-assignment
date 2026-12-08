@@ -10,7 +10,7 @@ test.describe('Employee Directory', () => {
     await expect(page.getByRole('heading', { name: 'Employees' })).toBeVisible();
 
     // Add
-    await page.getByRole('link', { name: 'Add employee' }).click();
+    await page.getByRole('main').getByRole('link', { name: 'Add employee' }).click();
     await page.getByLabel(/^Employee ID/).fill(employeeId);
     await page.getByLabel(/^First name/).fill('Esha');
     await page.getByLabel(/^Last name/).fill('Endtoend');
