@@ -32,7 +32,8 @@ export default defineConfig({
       },
     },
   },
-  server: { port: 5173, proxy: apiProxy },
+  // The app is always at http://localhost:8080, in dev mode and in Docker (run one at a time).
+  server: { port: 8080, strictPort: true, proxy: apiProxy },
   preview: { port: 4173, proxy: apiProxy },
   test: {
     environment: 'jsdom',

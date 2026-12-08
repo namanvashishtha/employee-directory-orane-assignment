@@ -59,11 +59,14 @@ npm install
 cp apps/api/.env.example apps/api/.env   # points at the compose database on port 5433
 docker compose up -d db                  # or use your own PostgreSQL and edit DATABASE_URL
 npm run db:setup                         # apply migrations + seed sample data
-npm run dev                              # API on :3000, web app on :5173
+docker compose stop web                  # free port 8080 if the Docker app is running
+npm run dev                              # web app on :8080 (API on :3000 behind it)
 ```
 
-Open http://localhost:5173. The Vite dev server proxies `/api` to the API, so no CORS
-configuration is needed. In Docker, nginx plays the same role.
+Open http://localhost:8080. **The app is always on port 8080**, in Docker and in dev mode, so run
+one or the other. Both use the same database (the compose `db` service), so data you enter is
+visible in either. The Vite dev server proxies `/api` to the API, so no CORS configuration is
+needed; in Docker, nginx plays the same role.
 
 ### Seed data
 
@@ -89,10 +92,10 @@ Notes:
   `employee_directory_test`, or you can set `TEST_DATABASE_URL`. The suite creates and migrates
   it automatically, and **refuses to run against any database whose name does not end in
   `_test`**, because tests truncate tables.
-- **End-to-end tests** start `npm run dev` unless something is already running. First run
-  `npx playwright install chromium` once, or set `PLAYWRIGHT_CHANNEL=chrome` to use an installed
-  Chrome. To test the Docker deployment instead:
-  `E2E_BASE_URL=http://localhost:8080 npm run test:e2e`.
+- **End-to-end tests** use the app on http://localhost:8080 (Docker or dev mode), or start
+  `npm run dev` if nothing is running. First run `npx playwright install chromium` once, or set
+  `PLAYWRIGHT_CHANNEL=chrome` to use an installed Chrome. They add uniquely named test
+  employees, so run them against a database whose contents you don't mind changing.
 - **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs lint, format check,
   typecheck, all tests (with a PostgreSQL service container), the production build, Playwright,
   and the Docker image build.
