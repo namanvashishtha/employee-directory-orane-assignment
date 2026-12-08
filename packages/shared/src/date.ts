@@ -31,14 +31,15 @@ export function addYearsIsoDate(isoDate: string, years: number): string {
   return target.toISOString().slice(0, 10);
 }
 
-/** Formats an ISO date for display, e.g. `2025-04-15` -> `15 Apr 2025`, independent of timezone. */
-export function formatIsoDate(isoDate: string, locale = 'en-GB'): string {
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * Formats an ISO date for display, e.g. `2025-04-15` -> `15 Apr 2025`. Pure string
+ * work: no Date object, so no timezone can shift the day, and output is identical
+ * in every browser and locale.
+ */
+export function formatIsoDate(isoDate: string): string {
   if (!isValidIsoDate(isoDate)) return isoDate;
-  const [year, month, day] = isoDate.split('-').map(Number) as [number, number, number];
-  return new Intl.DateTimeFormat(locale, {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    timeZone: 'UTC',
-  }).format(new Date(Date.UTC(year, month - 1, day)));
+  const [year, month, day] = isoDate.split('-') as [string, string, string];
+  return `${day} ${MONTHS[Number(month) - 1]} ${year}`;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
-import { addYearsIsoDate, isValidIsoDate, todayIsoDate } from './date';
+import { addYearsIsoDate, formatIsoDate, isValidIsoDate, todayIsoDate } from './date';
 import {
   employeeCreateSchema,
   employeeListQuerySchema,
@@ -161,5 +161,13 @@ describe('isValidIsoDate', () => {
     expect(isValidIsoDate('2025-04-15')).toBe(true);
     expect(isValidIsoDate('2023-02-29')).toBe(false);
     expect(isValidIsoDate('2025-4-15')).toBe(false);
+  });
+});
+
+describe('formatIsoDate', () => {
+  it('formats calendar dates the same way everywhere', () => {
+    expect(formatIsoDate('2019-09-30')).toBe('30 Sep 2019');
+    expect(formatIsoDate('2025-04-05')).toBe('05 Apr 2025');
+    expect(formatIsoDate('garbage')).toBe('garbage');
   });
 });
