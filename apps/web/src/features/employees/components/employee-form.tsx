@@ -11,6 +11,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { CircleExclamationPoint } from 'lucide-react';
 import { useForm, type Path } from 'react-hook-form';
 import type { z } from 'zod';
+import { UnsavedChangesDialog } from '@/components/unsaved-changes-dialog';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
@@ -18,6 +19,7 @@ import { fieldA11y } from '@/components/ui/field-a11y';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Spinner } from '@/components/ui/spinner';
+import { useUnsavedChangesGuard } from '@/lib/use-unsaved-changes-guard';
 
 export type EmployeeFormInput = z.input<typeof employeeCreateSchema>;
 export type EmployeeFormValues = z.output<typeof employeeCreateSchema>;
@@ -61,6 +63,9 @@ export function EmployeeForm({
     mode: 'onTouched',
   });
 
+  // While a save is in flight the page navigates away on success, which must not be held.
+  const leaveGuard = useUnsavedChangesGuard(isDirty && !isSubmitting);
+
   const submit = handleSubmit(async (values) => {
     const result = await onSubmit(values);
     let focusFirst = true;
@@ -84,121 +89,124 @@ export function EmployeeForm({
     : 'EMP followed by 3–6 digits, e.g. EMP013.';
 
   return (
-    <form onSubmit={submit} noValidate aria-label={isEdit ? 'Edit employee' : 'Add employee'}>
-      {errors.root?.server && (
-        <Alert tone="error" className="mb-5">
-          <CircleExclamationPoint />
-          <span>{errors.root.server.message}</span>
-        </Alert>
-      )}
+    <>
+      <form onSubmit={submit} noValidate aria-label={isEdit ? 'Edit employee' : 'Add employee'}>
+        {errors.root?.server && (
+          <Alert tone="error" className="mb-5">
+            <CircleExclamationPoint />
+            <span>{errors.root.server.message}</span>
+          </Alert>
+        )}
 
-      <div className="grid gap-x-5 gap-y-5 md:grid-cols-2">
-        <Field
-          id="employeeId"
-          label="Employee ID"
-          required
-          hint={employeeIdHint}
-          error={errors.employeeId?.message}
-        >
-          <Input
-            {...fieldA11y('employeeId', errors.employeeId?.message, employeeIdHint)}
-            {...register('employeeId')}
-            readOnly={isEdit}
-            autoComplete="off"
-            placeholder="EMP013"
-            className="font-mono uppercase placeholder:normal-case"
-          />
-        </Field>
-
-        <Field id="status" label="Status" required error={errors.status?.message}>
-          <NativeSelect {...fieldA11y('status', errors.status?.message)} {...register('status')}>
-            <option value="ACTIVE">Active</option>
-            <option value="INACTIVE">Inactive</option>
-          </NativeSelect>
-        </Field>
-
-        <Field id="firstName" label="First name" required error={errors.firstName?.message}>
-          <Input
-            {...fieldA11y('firstName', errors.firstName?.message)}
-            {...register('firstName')}
-            autoComplete="given-name"
-          />
-        </Field>
-
-        <Field id="lastName" label="Last name" required error={errors.lastName?.message}>
-          <Input
-            {...fieldA11y('lastName', errors.lastName?.message)}
-            {...register('lastName')}
-            autoComplete="family-name"
-          />
-        </Field>
-
-        <Field
-          id="email"
-          label="Email"
-          required
-          error={errors.email?.message}
-          className="md:col-span-2"
-        >
-          <Input
-            {...fieldA11y('email', errors.email?.message)}
-            {...register('email')}
-            type="email"
-            autoComplete="email"
-            placeholder="name@example.com"
-          />
-        </Field>
-
-        <Field id="departmentId" label="Department" required error={errors.departmentId?.message}>
-          <NativeSelect
-            {...fieldA11y('departmentId', errors.departmentId?.message)}
-            {...register('departmentId', {
-              setValueAs: (value: unknown) =>
-                value === '' || value === undefined || value === null ? undefined : Number(value),
-            })}
+        <div className="grid gap-x-5 gap-y-5 md:grid-cols-2">
+          <Field
+            id="employeeId"
+            label="Employee ID"
+            required
+            hint={employeeIdHint}
+            error={errors.employeeId?.message}
           >
-            <option value="">Select a department</option>
-            {departments.map((department) => (
-              <option key={department.id} value={department.id}>
-                {department.name}
-              </option>
-            ))}
-          </NativeSelect>
-        </Field>
+            <Input
+              {...fieldA11y('employeeId', errors.employeeId?.message, employeeIdHint)}
+              {...register('employeeId')}
+              readOnly={isEdit}
+              autoComplete="off"
+              placeholder="EMP013"
+              className="font-mono uppercase placeholder:normal-case"
+            />
+          </Field>
 
-        <Field
-          id="dateOfJoining"
-          label="Date of joining"
-          required
-          error={errors.dateOfJoining?.message}
-        >
-          <Input
-            {...fieldA11y('dateOfJoining', errors.dateOfJoining?.message)}
-            {...register('dateOfJoining')}
-            type="date"
-            min={MIN_JOINING_DATE}
-            max={addYearsIsoDate(todayIsoDate(), MAX_JOINING_YEARS_AHEAD)}
-          />
-        </Field>
-      </div>
+          <Field id="status" label="Status" required error={errors.status?.message}>
+            <NativeSelect {...fieldA11y('status', errors.status?.message)} {...register('status')}>
+              <option value="ACTIVE">Active</option>
+              <option value="INACTIVE">Inactive</option>
+            </NativeSelect>
+          </Field>
 
-      <div className="mt-8 flex flex-col-reverse gap-2 border-t border-slate-200 pt-5 sm:flex-row sm:justify-end">
-        <Button type="button" variant="outline" onClick={onCancel} disabled={isSubmitting}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={isSubmitting || (isEdit && !isDirty)}>
-          {isSubmitting ? (
-            <>
-              <Spinner />
-              Saving…
-            </>
-          ) : isEdit ? (
-            'Save changes'
-          ) : (
-            'Add employee'
-          )}
-        </Button>
-      </div>
-    </form>
+          <Field id="firstName" label="First name" required error={errors.firstName?.message}>
+            <Input
+              {...fieldA11y('firstName', errors.firstName?.message)}
+              {...register('firstName')}
+              autoComplete="given-name"
+            />
+          </Field>
+
+          <Field id="lastName" label="Last name" required error={errors.lastName?.message}>
+            <Input
+              {...fieldA11y('lastName', errors.lastName?.message)}
+              {...register('lastName')}
+              autoComplete="family-name"
+            />
+          </Field>
+
+          <Field
+            id="email"
+            label="Email"
+            required
+            error={errors.email?.message}
+            className="md:col-span-2"
+          >
+            <Input
+              {...fieldA11y('email', errors.email?.message)}
+              {...register('email')}
+              type="email"
+              autoComplete="email"
+              placeholder="name@example.com"
+            />
+          </Field>
+
+          <Field id="departmentId" label="Department" required error={errors.departmentId?.message}>
+            <NativeSelect
+              {...fieldA11y('departmentId', errors.departmentId?.message)}
+              {...register('departmentId', {
+                setValueAs: (value: unknown) =>
+                  value === '' || value === undefined || value === null ? undefined : Number(value),
+              })}
+            >
+              <option value="">Select a department</option>
+              {departments.map((department) => (
+                <option key={department.id} value={department.id}>
+                  {department.name}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+
+          <Field
+            id="dateOfJoining"
+            label="Date of joining"
+            required
+            error={errors.dateOfJoining?.message}
+          >
+            <Input
+              {...fieldA11y('dateOfJoining', errors.dateOfJoining?.message)}
+              {...register('dateOfJoining')}
+              type="date"
+              min={MIN_JOINING_DATE}
+              max={addYearsIsoDate(todayIsoDate(), MAX_JOINING_YEARS_AHEAD)}
+            />
+          </Field>
+        </div>
+
+        <div className="mt-8 flex flex-col-reverse gap-2 border-t border-slate-200 pt-5 sm:flex-row sm:justify-end">
+          <Button type="button" variant="outline" onClick={onCancel} disabled={isSubmitting}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={isSubmitting || (isEdit && !isDirty)}>
+            {isSubmitting ? (
+              <>
+                <Spinner />
+                Saving…
+              </>
+            ) : isEdit ? (
+              'Save changes'
+            ) : (
+              'Add employee'
+            )}
+          </Button>
+        </div>
+      </form>
+      <UnsavedChangesDialog blocker={leaveGuard} />
+    </>
   );
 }

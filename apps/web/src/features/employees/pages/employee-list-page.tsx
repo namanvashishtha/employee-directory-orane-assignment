@@ -1,5 +1,5 @@
-import type { Employee } from '@ed/shared';
-import { Inbox, SearchX, UserPlus, Users, X } from 'lucide-react';
+import { DEFAULT_PAGE_SIZE, type Employee } from '@ed/shared';
+import { Download, Inbox, SearchX, UserPlus, Users, X } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { toast } from 'sonner';
@@ -12,6 +12,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { errorMessage } from '@/lib/api-client';
 import { useDocumentTitle } from '@/lib/use-document-title';
 import { cn } from '@/lib/utils';
+import { employeesApi } from '../api/employees-api';
 import { useDeactivateEmployee, useDepartments, useEmployees } from '../api/queries';
 import { DeactivateEmployeeDialog } from '../components/deactivate-employee-dialog';
 import { EmployeeFilters } from '../components/employee-filters';
@@ -123,6 +124,26 @@ export function EmployeeListPage() {
 
   const total = employees.data?.meta.total;
 
+  // Exports everyone matching the current search, filters and sort (not just this page).
+  const exportButton =
+    total === 0 ? (
+      <Button variant="outline" disabled>
+        <Download />
+        Export CSV
+      </Button>
+    ) : (
+      <Button asChild variant="outline">
+        <a
+          href={employeesApi.exportUrl(params)}
+          download
+          title="Download every employee matching the current search and filters as a CSV file"
+        >
+          <Download />
+          Export CSV
+        </a>
+      </Button>
+    );
+
   return (
     <>
       <PageHeader
@@ -139,7 +160,12 @@ export function EmployeeListPage() {
             )}
           </span>
         }
-        actions={addButton}
+        actions={
+          <>
+            {exportButton}
+            {addButton}
+          </>
+        }
       />
 
       <EmployeeStats />
@@ -156,7 +182,14 @@ export function EmployeeListPage() {
           {renderBody()}
         </div>
         {employees.data && (
-          <Pagination meta={employees.data.meta} onPageChange={(page) => update({ page })} />
+          <Pagination
+            meta={employees.data.meta}
+            onPageChange={(page) => update({ page })}
+            // The default size is left out of the URL; changing size goes back to page 1.
+            onPageSizeChange={(pageSize) =>
+              update({ pageSize: pageSize === DEFAULT_PAGE_SIZE ? undefined : pageSize })
+            }
+          />
         )}
       </Card>
 

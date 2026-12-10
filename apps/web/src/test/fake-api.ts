@@ -1,4 +1,10 @@
-import type { Department, Employee, EmployeeCreateInput, ProblemDetails } from '@ed/shared';
+import type {
+  Department,
+  Employee,
+  EmployeeCreateInput,
+  EmployeeEvent,
+  ProblemDetails,
+} from '@ed/shared';
 import { http, HttpResponse } from 'msw';
 
 /* A small in-memory stand-in for the REST API, so UI tests exercise real fetch calls. */
@@ -29,7 +35,21 @@ export function makeEmployee(overrides: Partial<Employee> & { id: number }): Emp
 }
 
 let employees: Employee[] = [];
+let events: Array<EmployeeEvent & { employeeId: number }> = [];
 export const requests: Array<{ method: string; path: string; body?: unknown }> = [];
+
+/** Adds `count` more employees (for paging tests). */
+export function addEmployees(count: number) {
+  const start = employees.length + 1;
+  for (let id = start; id < start + count; id++) {
+    employees.push(makeEmployee({ id, firstName: 'Bulk', lastName: `Person${id}` }));
+  }
+}
+
+/** Records an audit event for an employee, as the real API does on every write. */
+export function addEvent(employeeId: number, event: Omit<EmployeeEvent, 'id' | 'requestId'>) {
+  events.push({ ...event, id: events.length + 1, requestId: null, employeeId });
+}
 
 export function resetStore() {
   employees = [
@@ -43,6 +63,7 @@ export function resetStore() {
       deactivatedAt: '2025-06-30T10:00:00.000Z',
     }),
   ];
+  events = [];
   requests.length = 0;
 }
 
@@ -75,10 +96,27 @@ export const handlers = [
         (!status || e.status === status) &&
         (!departmentId || e.department.id === Number(departmentId)),
     );
+    const page = Number(url.searchParams.get('page') ?? 1);
+    const pageSize = Number(url.searchParams.get('pageSize') ?? 10);
     return HttpResponse.json({
-      data,
-      meta: { page: 1, pageSize: 10, total: data.length, totalPages: Math.ceil(data.length / 10) },
+      data: data.slice((page - 1) * pageSize, page * pageSize),
+      meta: {
+        page,
+        pageSize,
+        total: data.length,
+        totalPages: Math.ceil(data.length / pageSize),
+        nextCursor: null,
+      },
     });
+  }),
+
+  http.get('*/api/v1/employees/:id/events', ({ params }) => {
+    if (!byId(params.id)) return problem(404, 'NOT_FOUND', 'Employee not found');
+    const history = events
+      .filter((event) => event.employeeId === Number(params.id))
+      .map(({ employeeId: _employeeId, ...event }) => event)
+      .reverse();
+    return HttpResponse.json({ data: history });
   }),
 
   http.get('*/api/v1/employees/:id', ({ params }) => {

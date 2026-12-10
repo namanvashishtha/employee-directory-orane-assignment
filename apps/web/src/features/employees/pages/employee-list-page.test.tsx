@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { http } from 'msw';
 import { describe, expect, it } from 'vitest';
-import { problem, requests } from '@/test/fake-api';
+import { addEmployees, problem, requests } from '@/test/fake-api';
 import { renderApp } from '@/test/render-app';
 import { server } from '@/test/server';
 
@@ -73,6 +73,33 @@ describe('Employee list', () => {
 
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(requests).toHaveLength(0);
+  });
+
+  it('lets the user choose how many rows a page shows (kept in the URL)', async () => {
+    addEmployees(30); // 33 in total
+    const { user, router } = renderApp('/employees?page=2');
+    expect(await screen.findByText(/Page 2 of 4/)).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Rows per page' }), '25');
+
+    // A new page size starts again from page 1.
+    await waitFor(() => expect(router.state.location.search).toBe('?pageSize=25'));
+    expect(await screen.findByText(/Page 1 of 2/)).toBeInTheDocument();
+    expect(screen.getAllByRole('row')).toHaveLength(26); // header + 25
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Rows per page' }), '10');
+    await waitFor(() => expect(router.state.location.search).toBe(''));
+  });
+
+  it('exports what the list shows: same search, filters and sort, every page', async () => {
+    renderApp('/employees?search=priya&status=ACTIVE&sort=email&order=desc&page=2');
+
+    const link = await screen.findByRole('link', { name: /export csv/i });
+    expect(link).toHaveAttribute(
+      'href',
+      '/api/v1/employees/export?search=priya&status=ACTIVE&sort=email&order=desc',
+    );
+    expect(link).toHaveAttribute('download');
   });
 
   it('shows an error state with a retry button when the API fails', async () => {

@@ -20,6 +20,15 @@ enum EmployeeStatus {
   @@map("employee_status")
 }
 
+enum EmployeeEventType {
+  CREATED
+  UPDATED
+  DEACTIVATED
+  REACTIVATED
+
+  @@map("employee_event_type")
+}
+
 /// Lookup table: keeps department names consistent for filtering and protects integrity via FK.
 model Department {
   id        Int        @id @default(autoincrement())
@@ -49,9 +58,36 @@ model Employee {
   version       Int            @default(1)
   createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  events        EmployeeEvent[]
 
   @@index([departmentId])
   @@index([status])
-  @@index([firstName, lastName])
+  /// The default sort (name, then id as tie-breaker), so keyset pages are read straight off the index.
+  @@index([firstName, lastName, id])
+  /// Trigram indexes: search is `ILIKE '%term%'`, which a b-tree cannot serve (pg_trgm extension).
+  @@index([firstName(ops: raw("gin_trgm_ops"))], type: Gin, map: "employees_first_name_trgm_idx")
+  @@index([lastName(ops: raw("gin_trgm_ops"))], type: Gin, map: "employees_last_name_trgm_idx")
+  @@index([email(ops: raw("gin_trgm_ops"))], type: Gin, map: "employees_email_trgm_idx")
+  @@index([employeeId(ops: raw("gin_trgm_ops"))], type: Gin, map: "employees_employee_id_trgm_idx")
   @@map("employees")
+}
+
+/// Audit trail: one row per change to an employee, written in the same transaction as the
+/// change itself. Append-only: a trigger rejects UPDATE and DELETE (see the migration).
+model EmployeeEvent {
+  id               Int               @id @default(autoincrement())
+  /// The employee row this event belongs to (employees.id, not the business Employee ID).
+  employeeRecordId Int               @map("employee_record_id")
+  employee         Employee          @relation(fields: [employeeRecordId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  type             EmployeeEventType
+  /// Who made the change (the X-Actor header until sign-in exists, otherwise "anonymous").
+  actor            String            @db.VarChar(100)
+  /// The request that made the change: joins the audit trail to the logs and traces.
+  requestId        String?           @map("request_id") @db.VarChar(128)
+  /// `{ field: { from, to } }` for every audited field that changed.
+  changes          Json              @db.JsonB
+  occurredAt       DateTime          @default(now()) @map("occurred_at") @db.Timestamptz(3)
+
+  @@index([employeeRecordId, occurredAt, id])
+  @@map("employee_events")
 }

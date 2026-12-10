@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 
 test.describe('Employee Directory', () => {
@@ -55,5 +56,69 @@ test.describe('Employee Directory', () => {
     await expect(page.getByLabel(/^Email/)).toHaveAccessibleDescription(
       'An employee with this email already exists',
     );
+  });
+
+  test('keeps a history of changes, guards unsaved edits and exports the list', async ({
+    page,
+  }) => {
+    const employeeId = `EMP${Date.now().toString().slice(-6)}`;
+    const headers = { 'X-Actor': 'e2e-hr-admin' };
+
+    // Create and edit through the API, as an integration (a script, another system) would.
+    const created = await page.request.post('/api/v1/employees', {
+      headers,
+      data: {
+        employeeId,
+        firstName: 'Hana',
+        lastName: 'History',
+        email: `e2e.${employeeId.toLowerCase()}@example.com`,
+        departmentId: 1,
+        dateOfJoining: '2025-01-15',
+        status: 'ACTIVE',
+      },
+    });
+    expect(created.status()).toBe(201);
+    const { data: employee } = await created.json();
+    const updated = await page.request.put(`/api/v1/employees/${employee.id}`, {
+      headers,
+      data: {
+        firstName: 'Hana',
+        lastName: 'Historian',
+        email: employee.email,
+        departmentId: employee.department.id,
+        dateOfJoining: employee.dateOfJoining,
+        status: 'ACTIVE',
+        version: employee.version,
+      },
+    });
+    expect(updated.status()).toBe(200);
+
+    // History: who changed what
+    await page.goto(`/employees/${employee.id}/edit`);
+    const history = page.getByRole('region', { name: 'History' });
+    await expect(history).toContainText('Updated by e2e-hr-admin');
+    await expect(history).toContainText(/Last name: History\W*changed to Historian/);
+    await expect(history).toContainText('Added to the directory');
+
+    // Unsaved changes are not lost by accident
+    await page.getByLabel(/^First name/).fill('Changed');
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    const dialog = page.getByRole('alertdialog', { name: 'Discard unsaved changes?' });
+    await dialog.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(page.getByLabel(/^First name/)).toHaveValue('Changed');
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await dialog.getByRole('button', { name: 'Discard changes' }).click();
+    await expect(page).toHaveURL(/\/employees$/);
+
+    // Export what the list shows
+    await page.goto(`/employees?search=${employeeId}`);
+    await expect(page.getByRole('row')).toHaveCount(2);
+    const download = page.waitForEvent('download');
+    await page.getByRole('link', { name: 'Export CSV' }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toMatch(/^employees-\d{4}-\d{2}-\d{2}\.csv$/);
+    const lines = (await readFile(await file.path(), 'utf8')).trim().split('\r\n');
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toContain(`${employeeId},Hana,Historian,`);
   });
 });

@@ -19,6 +19,7 @@ import {
   useUpdateEmployee,
 } from '../api/queries';
 import { DeactivateEmployeeDialog } from '../components/deactivate-employee-dialog';
+import { EmployeeHistory } from '../components/employee-history';
 import {
   EmployeeForm,
   type EmployeeFormResult,
@@ -205,6 +206,8 @@ function EditEmployee({ employee, departments, onReload }: EditEmployeeProps) {
             />
           </CardContent>
         </Card>
+
+        <EmployeeHistory employeeId={employee.id} />
 
         <Card className="border-red-200">
           <CardHeader className="border-red-100">

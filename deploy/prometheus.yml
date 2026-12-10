@@ -1,0 +1,9 @@
+# Used by docker-compose.observability.yml. Scrapes the API's /metrics inside the Docker
+# network (nginx never exposes /metrics to browsers).
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: employee-directory-api
+    static_configs:
+      - targets: ['api:3000']

@@ -43,7 +43,8 @@ export function useEmployeeListParams() {
 }
 
 function parseListParams(searchParams: URLSearchParams): EmployeeListQuery {
-  const raw = Object.fromEntries(searchParams);
+  // The UI pages by number; a `cursor` (keyset paging, for API clients) is ignored.
+  const { cursor: _cursor, ...raw } = Object.fromEntries(searchParams);
   const result = employeeListQuerySchema.safeParse(raw);
   if (result.success) return result.data;
 

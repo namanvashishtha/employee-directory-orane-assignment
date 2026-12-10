@@ -1,5 +1,9 @@
 import {
+  ACTOR_MAX_LENGTH,
+  AUDITED_FIELDS,
+  CURSOR_MAX_LENGTH,
   DEFAULT_PAGE_SIZE,
+  EMPLOYEE_EVENT_TYPES,
   EMPLOYEE_SORT_FIELDS,
   EMPLOYEE_STATUSES,
   MAX_PAGE_SIZE,
@@ -48,6 +52,37 @@ const idParam = {
   description: 'Database-generated employee id',
   schema: { type: 'integer', minimum: 1 },
 };
+const actorHeader = {
+  name: 'X-Actor',
+  in: 'header',
+  description:
+    'Who is making the change, recorded in the audit trail (default `anonymous`). Stands in for the signed-in user until authentication exists.',
+  schema: { type: 'string', maxLength: ACTOR_MAX_LENGTH },
+};
+const rateLimited = problem('Too many requests (`RATE_LIMITED`); see the `Retry-After` header');
+
+/** Query parameters shared by the list and the CSV export: which employees, in which order. */
+const filterParameters = [
+  {
+    name: 'search',
+    in: 'query',
+    description:
+      'Case-insensitive. Every whitespace-separated term must match first name, last name, email or employee ID.',
+    schema: { type: 'string', maxLength: SEARCH_MAX_LENGTH },
+  },
+  { name: 'departmentId', in: 'query', schema: { type: 'integer', minimum: 1 } },
+  { name: 'status', in: 'query', schema: { type: 'string', enum: [...EMPLOYEE_STATUSES] } },
+  {
+    name: 'sort',
+    in: 'query',
+    schema: { type: 'string', enum: [...EMPLOYEE_SORT_FIELDS], default: 'name' },
+  },
+  {
+    name: 'order',
+    in: 'query',
+    schema: { type: 'string', enum: ['asc', 'desc'], default: 'asc' },
+  },
+];
 
 const createBody = fromZod(employeeCreateSchema);
 const updateBody = fromZod(employeeUpdateSchema, ['employeeId']);
@@ -61,9 +96,9 @@ export const openApiDocument = {
   openapi: '3.1.0',
   info: {
     title: 'Employee Directory API',
-    version: '1.0.0',
+    version: '1.1.0',
     description:
-      'List, search, create, update and deactivate employees. Errors use RFC 9457 Problem Details.',
+      'List, search, export, create, update and deactivate employees, with a full audit trail. Errors use RFC 9457 Problem Details. Requests are rate-limited per client (IETF `RateLimit` headers; `429` when exceeded).',
   },
   servers: [{ url: '/' }],
   tags: [{ name: 'Employees' }, { name: 'Departments' }, { name: 'Health' }],
@@ -72,17 +107,16 @@ export const openApiDocument = {
       get: {
         tags: ['Employees'],
         summary: 'List employees (search, filter, sort, paginate)',
+        description:
+          'Two ways to page. `page` (offset) returns numbered pages and a total. `cursor` (keyset) continues after the last row of a previous page: pass its `meta.nextCursor`. Keyset pages cost the same however deep you go and skip the COUNT, so use them to walk large result sets. Every response includes `nextCursor`, so a client can start with page 1 and continue with cursors.',
         parameters: [
+          ...filterParameters,
           {
-            name: 'search',
+            name: 'page',
             in: 'query',
-            description:
-              'Case-insensitive. Every whitespace-separated term must match first name, last name, email or employee ID.',
-            schema: { type: 'string', maxLength: SEARCH_MAX_LENGTH },
+            description: 'Offset paging. Cannot be combined with `cursor` (except page 1).',
+            schema: { type: 'integer', minimum: 1, default: 1 },
           },
-          { name: 'departmentId', in: 'query', schema: { type: 'integer', minimum: 1 } },
-          { name: 'status', in: 'query', schema: { type: 'string', enum: [...EMPLOYEE_STATUSES] } },
-          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
           {
             name: 'pageSize',
             in: 'query',
@@ -94,24 +128,25 @@ export const openApiDocument = {
             },
           },
           {
-            name: 'sort',
+            name: 'cursor',
             in: 'query',
-            schema: { type: 'string', enum: [...EMPLOYEE_SORT_FIELDS], default: 'name' },
-          },
-          {
-            name: 'order',
-            in: 'query',
-            schema: { type: 'string', enum: ['asc', 'desc'], default: 'asc' },
+            description:
+              'Keyset paging: `meta.nextCursor` from the previous page, requested with the same `sort` and `order`. Opaque.',
+            schema: { type: 'string', maxLength: CURSOR_MAX_LENGTH },
           },
         ],
         responses: {
-          200: json('A page of employees', ref('EmployeePage')),
-          400: problem('Invalid query parameters'),
+          200: json('A page of employees', {
+            oneOf: [ref('EmployeePage'), ref('EmployeeCursorPage')],
+          }),
+          400: problem('Invalid query parameters, or a cursor that does not fit the sort'),
+          429: rateLimited,
         },
       },
       post: {
         tags: ['Employees'],
         summary: 'Create an employee',
+        parameters: [actorHeader],
         requestBody: {
           required: true,
           content: {
@@ -152,6 +187,30 @@ export const openApiDocument = {
             code: 'DUPLICATE_VALUE',
             errors: [{ field: 'email', message: 'An employee with this email already exists' }],
           }),
+          429: rateLimited,
+        },
+      },
+    },
+    '/api/v1/employees/export': {
+      get: {
+        tags: ['Employees'],
+        summary: 'Download employees as CSV',
+        description:
+          'Every employee matching the same filters and sort as the list, as a CSV file (UTF-8 with BOM, RFC 4180). Streamed in keyset batches, so any size works. Cells that a spreadsheet would run as a formula are prefixed with an apostrophe.',
+        parameters: filterParameters,
+        responses: {
+          200: {
+            description: 'CSV file',
+            headers: {
+              'Content-Disposition': {
+                schema: { type: 'string' },
+                description: 'attachment; filename=employees-YYYY-MM-DD.csv',
+              },
+            },
+            content: { 'text/csv': { schema: { type: 'string' } } },
+          },
+          400: problem('Invalid query parameters'),
+          429: rateLimited,
         },
       },
     },
@@ -169,8 +228,8 @@ export const openApiDocument = {
         tags: ['Employees'],
         summary: 'Update an employee (optimistic locking via `version`)',
         description:
-          'Send the `version` you loaded. If someone else saved in between, the update is rejected with 409 STALE_VERSION. Employee ID cannot be changed.',
-        parameters: [idParam],
+          'Send the `version` you loaded. If someone else saved in between, the update is rejected with 409 STALE_VERSION. Employee ID cannot be changed. An update that changes nothing is a no-op: the version stays and no audit event is written.',
+        parameters: [idParam, actorHeader],
         requestBody: {
           required: true,
           content: { 'application/json': { schema: ref('EmployeeUpdateInput') } },
@@ -180,6 +239,7 @@ export const openApiDocument = {
           400: problem('Validation failed'),
           404: problem('Employee not found'),
           409: problem('Duplicate email (DUPLICATE_VALUE) or stale version (STALE_VERSION)'),
+          429: rateLimited,
         },
       },
     },
@@ -187,9 +247,27 @@ export const openApiDocument = {
       post: {
         tags: ['Employees'],
         summary: 'Deactivate an employee (idempotent; the record is kept)',
-        parameters: [idParam],
+        parameters: [idParam, actorHeader],
         responses: {
           200: json('The employee, now INACTIVE', ref('EmployeeResponse')),
+          404: problem('Employee not found'),
+          429: rateLimited,
+        },
+      },
+    },
+    '/api/v1/employees/{id}/events': {
+      get: {
+        tags: ['Employees'],
+        summary: "An employee's audit trail (who changed what, when), newest first",
+        description:
+          'Every create, update and deactivation is recorded in the same database transaction as the change. The trail is append-only.',
+        parameters: [idParam],
+        responses: {
+          200: json('Audit events, newest first', {
+            type: 'object',
+            properties: { data: { type: 'array', items: ref('EmployeeEvent') } },
+            required: ['data'],
+          }),
           404: problem('Employee not found'),
         },
       },
@@ -276,11 +354,60 @@ export const openApiDocument = {
               pageSize: { type: 'integer' },
               total: { type: 'integer' },
               totalPages: { type: 'integer' },
+              nextCursor: { type: ['string', 'null'] },
             },
-            required: ['page', 'pageSize', 'total', 'totalPages'],
+            required: ['page', 'pageSize', 'total', 'totalPages', 'nextCursor'],
           },
         },
         required: ['data', 'meta'],
+      },
+      EmployeeCursorPage: {
+        type: 'object',
+        description: 'A keyset page (requested with `cursor`): no total, just where to continue.',
+        properties: {
+          data: { type: 'array', items: ref('Employee') },
+          meta: {
+            type: 'object',
+            properties: {
+              pageSize: { type: 'integer' },
+              nextCursor: {
+                type: ['string', 'null'],
+                description: 'Pass as `cursor` for the next page; null on the last page.',
+              },
+            },
+            required: ['pageSize', 'nextCursor'],
+          },
+        },
+        required: ['data', 'meta'],
+      },
+      EmployeeEvent: {
+        type: 'object',
+        properties: {
+          id: { type: 'integer' },
+          type: { type: 'string', enum: [...EMPLOYEE_EVENT_TYPES] },
+          actor: { type: 'string', example: 'anonymous' },
+          requestId: {
+            type: ['string', 'null'],
+            description: 'The request that made the change (matches the logs)',
+          },
+          changes: {
+            type: 'object',
+            description:
+              'Audited fields that changed (every field for CREATED, with `from: null`). Department is recorded by name.',
+            propertyNames: { enum: [...AUDITED_FIELDS] },
+            additionalProperties: {
+              type: 'object',
+              properties: {
+                from: { type: ['string', 'null'] },
+                to: { type: ['string', 'null'] },
+              },
+              required: ['from', 'to'],
+            },
+            example: { lastName: { from: 'Sharma', to: 'Verma' } },
+          },
+          occurredAt: { type: 'string', format: 'date-time' },
+        },
+        required: ['id', 'type', 'actor', 'requestId', 'changes', 'occurredAt'],
       },
       FieldError: {
         type: 'object',

@@ -17,6 +17,9 @@ export function employeeRouter(controller: ReturnType<typeof createEmployeeContr
     .post(controller.create)
     .all(methodNotAllowed('GET', 'POST'));
 
+  // Before '/:id', which would otherwise read "export" as an id.
+  router.route('/export').get(controller.exportCsv).all(methodNotAllowed('GET'));
+
   router
     .route('/:id')
     .get(controller.getById)
@@ -24,6 +27,8 @@ export function employeeRouter(controller: ReturnType<typeof createEmployeeContr
     .all(methodNotAllowed('GET', 'PUT'));
 
   router.route('/:id/deactivate').post(controller.deactivate).all(methodNotAllowed('POST'));
+
+  router.route('/:id/events').get(controller.listEvents).all(methodNotAllowed('GET'));
 
   return router;
 }

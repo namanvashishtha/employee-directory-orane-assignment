@@ -24,7 +24,13 @@ describe('platform endpoints', () => {
   it('serves the OpenAPI document generated from the shared schemas', async () => {
     const res = await api().get('/api/openapi.json').expect(200);
     expect(res.body.openapi).toBe('3.1.0');
-    expect(Object.keys(res.body.paths)).toContain('/api/v1/employees/{id}/deactivate');
+    expect(Object.keys(res.body.paths)).toEqual(
+      expect.arrayContaining([
+        '/api/v1/employees/{id}/deactivate',
+        '/api/v1/employees/{id}/events',
+        '/api/v1/employees/export',
+      ]),
+    );
     expect(res.body.components.schemas.EmployeeCreateInput.required).toEqual(
       expect.arrayContaining(['employeeId', 'email', 'dateOfJoining', 'status']),
     );

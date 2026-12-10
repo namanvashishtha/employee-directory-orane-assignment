@@ -51,6 +51,12 @@ export class DuplicateValueError extends AppError {
   }
 }
 
+export class RateLimitedError extends AppError {
+  constructor() {
+    super(429, ErrorCode.RATE_LIMITED, 'Too many requests. Please wait a moment and try again.');
+  }
+}
+
 export class StaleVersionError extends AppError {
   constructor() {
     super(

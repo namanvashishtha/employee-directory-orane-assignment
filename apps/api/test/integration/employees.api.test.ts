@@ -197,13 +197,20 @@ describe('GET /employees (list, search, filter)', () => {
   it('lists everyone sorted by name with pagination metadata', async () => {
     const res = await api().get(BASE).expect(200);
     expect(ids(res.body)).toEqual(['EMP001', 'EMP005', 'EMP004', 'EMP002', 'EMP003']);
-    expect(res.body.meta).toEqual({ page: 1, pageSize: 10, total: 5, totalPages: 1 });
+    expect(res.body.meta).toEqual({
+      page: 1,
+      pageSize: 10,
+      total: 5,
+      totalPages: 1,
+      nextCursor: null,
+    });
   });
 
   it('paginates', async () => {
     const res = await api().get(BASE).query({ pageSize: 2, page: 2 }).expect(200);
     expect(ids(res.body)).toEqual(['EMP004', 'EMP002']);
-    expect(res.body.meta).toEqual({ page: 2, pageSize: 2, total: 5, totalPages: 3 });
+    expect(res.body.meta).toMatchObject({ page: 2, pageSize: 2, total: 5, totalPages: 3 });
+    expect(res.body.meta.nextCursor).toEqual(expect.any(String)); // page 3 exists
   });
 
   it.each([
@@ -239,7 +246,7 @@ describe('GET /employees (list, search, filter)', () => {
     const res = await api().get(BASE).query({ search: 'nobody' }).expect(200);
     expect(res.body).toEqual({
       data: [],
-      meta: { page: 1, pageSize: 10, total: 0, totalPages: 0 },
+      meta: { page: 1, pageSize: 10, total: 0, totalPages: 0, nextCursor: null },
     });
   });
 

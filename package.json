@@ -47,6 +47,7 @@
     "prisma": true,
     "@scarf/scarf": false,
     "msw": false,
-    "fsevents": false
+    "fsevents": false,
+    "protobufjs": false
   }
 }

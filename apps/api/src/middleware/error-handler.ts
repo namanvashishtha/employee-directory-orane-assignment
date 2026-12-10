@@ -31,6 +31,14 @@ export const methodNotAllowed =
  * promises from async handlers here automatically.
  */
 export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
+  // A streamed response (CSV export) failed after it started: the status line is gone, so
+  // drop the connection. The client sees an incomplete download, never a silently short file.
+  if (res.headersSent) {
+    req.log.error({ err }, 'Error after the response started');
+    res.destroy();
+    return;
+  }
+
   const error = normalise(err);
 
   // 4xx outcomes are already in the request log; only unexpected failures need the stack.

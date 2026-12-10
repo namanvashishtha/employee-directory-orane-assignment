@@ -11,8 +11,7 @@ export class DepartmentRepository {
     });
   }
 
-  async exists(id: number): Promise<boolean> {
-    const department = await this.db.department.findUnique({ where: { id }, select: { id: true } });
-    return department !== null;
+  findById(id: number): Promise<Department | null> {
+    return this.db.department.findUnique({ where: { id }, select: { id: true, name: true } });
   }
 }

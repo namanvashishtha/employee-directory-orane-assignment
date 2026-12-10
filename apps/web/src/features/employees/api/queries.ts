@@ -20,6 +20,7 @@ export const employeeKeys = {
   lists: () => [...employeeKeys.all, 'list'] as const,
   list: (params: EmployeeListQuery) => [...employeeKeys.lists(), params] as const,
   detail: (id: number) => [...employeeKeys.all, 'detail', id] as const,
+  events: (id: number) => [...employeeKeys.all, 'events', id] as const,
 };
 
 export const departmentKeys = { all: ['departments'] as const };
@@ -67,6 +68,14 @@ export function useEmployee(id: number) {
   });
 }
 
+/** The employee's audit trail (who changed what, when), newest first. */
+export function useEmployeeEvents(id: number) {
+  return useQuery({
+    queryKey: employeeKeys.events(id),
+    queryFn: ({ signal }) => employeesApi.events(id, signal),
+  });
+}
+
 export function useDepartments() {
   return useQuery({
     queryKey: departmentKeys.all,
@@ -76,12 +85,13 @@ export function useDepartments() {
 }
 
 /**
- * After any write: cache the fresh employee and refetch lists. Returning the
- * invalidation promise keeps the mutation pending until lists are fresh, so the
+ * After any write: cache the fresh employee and refetch lists and its history. Returning
+ * the invalidation promise keeps the mutation pending until lists are fresh, so the
  * list the user lands on already shows the change.
  */
 function syncAfterWrite(queryClient: QueryClient, employee: Employee) {
   queryClient.setQueryData(employeeKeys.detail(employee.id), employee);
+  void queryClient.invalidateQueries({ queryKey: employeeKeys.events(employee.id) });
   return queryClient.invalidateQueries({ queryKey: employeeKeys.lists() });
 }
 

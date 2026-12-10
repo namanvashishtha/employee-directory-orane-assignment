@@ -1,6 +1,6 @@
-import type { Employee } from '@ed/shared';
+import type { Employee, EmployeeChanges, EmployeeEvent } from '@ed/shared';
 import { fromDbDate } from '../../lib/db-date';
-import type { EmployeeRecord } from './employee.repository';
+import type { EmployeeEventRecord, EmployeeRecord } from './employee.repository';
 
 /** Database record -> API representation (the contract in @ed/shared). */
 export function toEmployeeDto(record: EmployeeRecord): Employee {
@@ -18,5 +18,17 @@ export function toEmployeeDto(record: EmployeeRecord): Employee {
     version: record.version,
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
+  };
+}
+
+export function toEmployeeEventDto(record: EmployeeEventRecord): EmployeeEvent {
+  return {
+    id: record.id,
+    type: record.type,
+    actor: record.actor,
+    requestId: record.requestId,
+    // Written only by this service (and checked to be an object by the database).
+    changes: record.changes as EmployeeChanges,
+    occurredAt: record.occurredAt.toISOString(),
   };
 }

@@ -22,7 +22,17 @@ export const MAX_JOINING_YEARS_AHEAD = 1;
 
 export const DEFAULT_PAGE_SIZE = 10;
 export const MAX_PAGE_SIZE = 100;
+/** Page sizes offered in the UI (the API accepts any size from 1 to MAX_PAGE_SIZE). */
+export const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
 export const SEARCH_MAX_LENGTH = 100;
+export const CURSOR_MAX_LENGTH = 512;
+
+/** Audit trail: what kind of change an employee event records. */
+export const EMPLOYEE_EVENT_TYPES = ['CREATED', 'UPDATED', 'DEACTIVATED', 'REACTIVATED'] as const;
+export type EmployeeEventType = (typeof EMPLOYEE_EVENT_TYPES)[number];
+/** Who made a change, as recorded in the audit trail (the `X-Actor` header until sign-in exists). */
+export const ACTOR_MAX_LENGTH = 100;
+export const ANONYMOUS_ACTOR = 'anonymous';
 export const EMPLOYEE_SORT_FIELDS = [
   'employeeId',
   'name',
@@ -150,8 +160,11 @@ export const employeeUpdateSchema = z.strictObject(
 /** Treat `?param=` (empty) the same as an absent parameter. */
 const emptyToUndefined = (value: unknown) => (value === '' || value === null ? undefined : value);
 
-/** GET /employees query string. */
-export const employeeListQuerySchema = z.object({
+/**
+ * Which employees, in which order: shared by the list (GET /employees) and the
+ * CSV export (GET /employees/export), so an export always matches what the list shows.
+ */
+export const employeeFilterQuerySchema = z.object({
   search: z.preprocess(
     emptyToUndefined,
     z
@@ -169,23 +182,6 @@ export const employeeListQuerySchema = z.object({
       .optional(),
   ),
   status: z.preprocess(emptyToUndefined, employeeStatusSchema.optional()),
-  page: z.preprocess(
-    emptyToUndefined,
-    z.coerce
-      .number({ error: 'page must be a positive integer' })
-      .int({ error: 'page must be a positive integer' })
-      .min(1, { error: 'page must be a positive integer' })
-      .default(1),
-  ),
-  pageSize: z.preprocess(
-    emptyToUndefined,
-    z.coerce
-      .number({ error: `pageSize must be between 1 and ${MAX_PAGE_SIZE}` })
-      .int({ error: `pageSize must be between 1 and ${MAX_PAGE_SIZE}` })
-      .min(1, { error: `pageSize must be between 1 and ${MAX_PAGE_SIZE}` })
-      .max(MAX_PAGE_SIZE, { error: `pageSize must be between 1 and ${MAX_PAGE_SIZE}` })
-      .default(DEFAULT_PAGE_SIZE),
-  ),
   sort: z.preprocess(
     emptyToUndefined,
     z
@@ -199,6 +195,56 @@ export const employeeListQuerySchema = z.object({
     z.enum(SORT_ORDERS, { error: 'order must be asc or desc' }).default('asc'),
   ),
 });
+
+/**
+ * GET /employees query string. Two ways to page:
+ * - `page` (offset): numbered pages with a total, which is what the UI shows.
+ * - `cursor` (keyset): pass the previous response's `meta.nextCursor` to continue after
+ *   its last row. Cost stays flat however deep you go, and there is no COUNT(*), so this
+ *   is the mode for very large tables and for walking the whole directory.
+ */
+export const employeeListQuerySchema = employeeFilterQuerySchema
+  .extend({
+    page: z.preprocess(
+      emptyToUndefined,
+      z.coerce
+        .number({ error: 'page must be a positive integer' })
+        .int({ error: 'page must be a positive integer' })
+        .min(1, { error: 'page must be a positive integer' })
+        .default(1),
+    ),
+    pageSize: z.preprocess(
+      emptyToUndefined,
+      z.coerce
+        .number({ error: `pageSize must be between 1 and ${MAX_PAGE_SIZE}` })
+        .int({ error: `pageSize must be between 1 and ${MAX_PAGE_SIZE}` })
+        .min(1, { error: `pageSize must be between 1 and ${MAX_PAGE_SIZE}` })
+        .max(MAX_PAGE_SIZE, { error: `pageSize must be between 1 and ${MAX_PAGE_SIZE}` })
+        .default(DEFAULT_PAGE_SIZE),
+    ),
+    cursor: z.preprocess(
+      emptyToUndefined,
+      z.string().max(CURSOR_MAX_LENGTH, { error: 'cursor is not valid' }).optional(),
+    ),
+  })
+  .refine((query) => !(query.cursor && query.page > 1), {
+    path: ['page'],
+    error: 'page cannot be combined with cursor',
+  });
+
+/** GET /employees/export query string: the list's filters and sort, without paging. */
+export const employeeExportQuerySchema = employeeFilterQuerySchema;
+
+/**
+ * `X-Actor` request header: who is making a change, for the audit trail. Until sign-in
+ * exists the caller states it; with SSO this becomes the authenticated user's id.
+ */
+export const actorSchema = z
+  .string()
+  .trim()
+  .min(1, { error: 'X-Actor must not be blank' })
+  .max(ACTOR_MAX_LENGTH, { error: `X-Actor must be at most ${ACTOR_MAX_LENGTH} characters` })
+  .regex(/^[^\p{Cc}]+$/u, { error: 'X-Actor must not contain control characters' });
 
 /** Route parameter `:id` (the database-generated primary key). */
 export const idParamSchema = z.object({
@@ -216,3 +262,5 @@ export type EmployeeCreateData = z.output<typeof employeeCreateSchema>;
 export type EmployeeUpdateData = z.output<typeof employeeUpdateSchema>;
 export type EmployeeListQuery = z.output<typeof employeeListQuerySchema>;
 export type EmployeeListParams = Partial<EmployeeListQuery>;
+export type EmployeeFilterQuery = z.output<typeof employeeFilterQuerySchema>;
+export type EmployeeExportQuery = z.output<typeof employeeExportQuerySchema>;

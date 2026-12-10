@@ -1,0 +1,32 @@
+# Optional add-on: traces in Jaeger and metrics in Prometheus for the running stack.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d --build
+#
+#   Jaeger (traces):      http://localhost:16686  -> service "employee-directory-api"
+#   Prometheus (metrics): http://localhost:9090   -> e.g. rate(http_requests_total[1m])
+#
+# Back to the plain stack (removes Jaeger and Prometheus):  docker compose up -d --remove-orphans
+services:
+  api:
+    environment:
+      # Turns tracing on (src/instrumentation.ts): spans go to Jaeger over OTLP/HTTP.
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_SERVICE_NAME: employee-directory-api
+    depends_on:
+      jaeger:
+        condition: service_started
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - '16686:16686' # UI; OTLP (4318) stays inside the Docker network
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    volumes:
+      - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - '9090:9090'
+    depends_on:
+      api:
+        condition: service_healthy

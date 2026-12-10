@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { http } from 'msw';
 import { describe, expect, it } from 'vitest';
-import { problem, requests } from '@/test/fake-api';
+import { addEvent, problem, requests } from '@/test/fake-api';
 import { renderApp } from '@/test/render-app';
 import { server } from '@/test/server';
 
@@ -113,5 +113,91 @@ describe('Edit employee', () => {
   it('shows a not-found state for an unknown employee', async () => {
     renderApp('/employees/999/edit');
     expect(await screen.findByText('Employee not found')).toBeInTheDocument();
+  });
+});
+
+describe('Unsaved changes', () => {
+  it('asks before leaving a form with unsaved changes, and can keep editing', async () => {
+    const { user, router } = renderApp('/employees/1/edit');
+    const lastName = await screen.findByLabelText(/^Last name/);
+    await user.clear(lastName);
+    await user.type(lastName, 'Verma');
+
+    await user.click(screen.getAllByRole('link', { name: 'Back to employees' })[0]!);
+    const dialog = await screen.findByRole('alertdialog', { name: 'Discard unsaved changes?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(router.state.location.pathname).toBe('/employees/1/edit');
+    expect(field(/^Last name/)).toHaveValue('Verma');
+  });
+
+  it('leaves without saving when the user discards the changes', async () => {
+    const { user, router } = renderApp('/employees/new');
+    await user.type(await screen.findByLabelText(/^First name/), 'Half-typed');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    const dialog = await screen.findByRole('alertdialog', { name: 'Discard unsaved changes?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Discard changes' }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/employees'));
+    expect(requests).toHaveLength(0);
+  });
+
+  it('does not ask when nothing changed', async () => {
+    const { user, router } = renderApp('/employees/1/edit');
+    await screen.findByLabelText(/^Last name/);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/employees'));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+});
+
+describe('Employee history', () => {
+  it('shows who changed what, and when, newest first', async () => {
+    addEvent(1, {
+      type: 'CREATED',
+      actor: 'system:seed',
+      changes: { firstName: { from: null, to: 'Aarav' } },
+      occurredAt: '2025-04-15T10:00:00.000Z',
+    });
+    addEvent(1, {
+      type: 'UPDATED',
+      actor: 'priya.hr@example.com',
+      changes: {
+        lastName: { from: 'Verma', to: 'Sharma' },
+        dateOfJoining: { from: '2025-04-01', to: '2025-04-15' },
+      },
+      occurredAt: '2025-05-02T09:30:00.000Z',
+    });
+    renderApp('/employees/1/edit');
+
+    const history = await screen.findByRole('region', { name: 'History' });
+    const items = await within(history).findAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('Updated by priya.hr@example.com');
+    // The arrow is visual only (aria-hidden); screen readers hear "changed to".
+    expect(items[0]).toHaveTextContent(/Last name: Verma\W*changed to Sharma/);
+    expect(items[0]).toHaveTextContent(/Date of joining: 01 Apr 2025\W*changed to 15 Apr 2025/);
+    expect(within(history).getByText('Added to the directory')).toBeInTheDocument();
+    expect(within(history).queryByText(/before the audit trail/)).toBeNull();
+  });
+
+  it('says so when the record predates the audit trail', async () => {
+    renderApp('/employees/1/edit');
+    const history = await screen.findByRole('region', { name: 'History' });
+    expect(await within(history).findByText(/No changes recorded yet/)).toBeInTheDocument();
+  });
+});
+
+describe('Deactivate from the edit page', () => {
+  it('confirms, deactivates and returns to the list', async () => {
+    const { user, router } = renderApp('/employees/1/edit');
+    await user.click(await screen.findByRole('button', { name: 'Deactivate employee' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Deactivate employee?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Deactivate' }));
+
+    expect(await screen.findByText('Aarav Sharma was deactivated')).toBeInTheDocument();
+    await waitFor(() => expect(router.state.location.pathname).toBe('/employees'));
   });
 });

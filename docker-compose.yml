@@ -1,14 +1,26 @@
 # One command to run everything:  docker compose up --build   ->  http://localhost:8080
+# Start-up order: db (healthy) -> migrate (runs to completion) -> api (healthy) -> web.
 name: employee-directory
+
+x-api-build: &api-build
+  context: .
+  dockerfile: apps/api/Dockerfile
+
+# How the API and the migrate step reach the database. The password is not in here: it is
+# read from a secret file (DATABASE_PASSWORD_FILE), the way a secret manager delivers it.
+x-database: &database
+  DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}@db:5432/employee_directory
+  DATABASE_PASSWORD_FILE: /run/secrets/db_password
 
 services:
   db:
     image: postgres:17-alpine
     environment:
       POSTGRES_DB: employee_directory
-      # Local-development defaults only; override via environment or a .env file.
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      # Read once, when the data volume is first created.
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
     ports:
       - '5433:5432' # host 5433 avoids clashing with a locally installed PostgreSQL
     volumes:
@@ -19,18 +31,32 @@ services:
       timeout: 3s
       retries: 20
 
-  api:
-    build:
-      context: .
-      dockerfile: apps/api/Dockerfile
+  # Deploy step: apply pending migrations, seed the sample data (idempotent), exit.
+  # The API waits for it to succeed and never migrates the database itself.
+  migrate:
+    build: *api-build
+    command: ['node', 'dist/migrate.js']
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/employee_directory
-      PORT: 3000
-      LOG_LEVEL: info
-      SEED_ON_START: 'true'
+      <<: *database
+      SEED: 'true'
+    secrets: [db_password]
+    restart: 'no'
     depends_on:
       db:
         condition: service_healthy
+
+  api:
+    build: *api-build
+    environment:
+      <<: *database
+      PORT: 3000
+      LOG_LEVEL: info
+      # Exactly one proxy (nginx) in front: the client is the address nginx saw.
+      TRUST_PROXY: '1'
+    secrets: [db_password]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
 
   web:
     build:
@@ -41,6 +67,12 @@ services:
     depends_on:
       api:
         condition: service_healthy
+
+secrets:
+  db_password:
+    # Local development only. Anywhere else, point DB_PASSWORD_FILE at the file your secret
+    # manager writes (Vault Agent, a Kubernetes Secret, the Secrets Store CSI driver).
+    file: ${DB_PASSWORD_FILE:-./deploy/secrets/db_password.dev}
 
 volumes:
   db-data:
